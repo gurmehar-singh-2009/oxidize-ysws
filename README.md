@@ -1,40 +1,39 @@
 <picture>
-    <source srcset="https://raw.githubusercontent.com/leptos-rs/leptos/main/docs/logos/Leptos_logo_Solid_White.svg" media="(prefers-color-scheme: dark)">
-    <img src="https://raw.githubusercontent.com/leptos-rs/leptos/main/docs/logos/Leptos_logo_RGB.svg" alt="Leptos Logo">
+    <source srcset="https://cdn.hackclub.com/01a24753-cecb-7d1a-8697-7103fe4c7cbf/ferris_hc.jpg" media="(prefers-color-scheme: dark)">
+    <img src="https://cdn.hackclub.com/01a24753-cecb-7d1a-8697-7103fe4c7cbf/ferris_hc.jpg" alt="Leptos Logo">
 </picture>
 
-# Leptos Axum Starter Template
+# Oxidize YSWS
 
-This is a template for use with the [Leptos](https://github.com/leptos-rs/leptos) web framework and the [cargo-leptos](https://github.com/akesson/cargo-leptos) tool using [Axum](https://github.com/tokio-rs/axum).
+This is the official repository for the HackClub Oxidize YSWS Program.
 
-## Creating your template repo
+## Getting Started
 
-If you don't have `cargo-leptos` installed you can install it with
+If you don't have `cargo-leptos` and `bun` installed you can install them with
 
 ```bash
 cargo install cargo-leptos --locked
+curl -fsSL https://bun.sh/install | bash # Only on MacOS and Linux, for Windows see: https://bun.com/get
 ```
 
-Then run
+Then, clone the repo:
+
 ```bash
-cargo leptos new --git https://github.com/leptos-rs/start-axum
+git clone https://github.com/gurmehar-singh-2009/oxidize-ysws.git
 ```
 
-to generate a new project template.
+## Running the project
 
 ```bash
 cd oxidize
-```
 
-to go to your newly created project.
-Feel free to explore the project structure, but the best place to start with your application code is in `src/app.rs`.
-Additionally, Cargo.toml may need updating as new versions of the dependencies are released, especially if things are not working after a `cargo update`.
+# cd into end2end testing dir and build using Bun
+bun i
 
-## Running your project
-
-```bash
+cd ..
 cargo leptos watch
 ```
+
 
 ## Installing Additional Tools
 
@@ -47,13 +46,15 @@ By default, `cargo-leptos` uses `nightly` Rust, `cargo-generate`, and `sass`. If
 5. Run `npm install` in end2end subdirectory before test
 
 ## Compiling for Release
+
 ```bash
 cargo leptos build --release
 ```
 
 Will generate your server binary in target/release and your site package in target/site
 
-## Testing Your Project
+## Testing
+
 ```bash
 cargo leptos end-to-end
 ```
@@ -85,7 +86,3 @@ export LEPTOS_SITE_ADDR="127.0.0.1:3000"
 export LEPTOS_RELOAD_PORT="3001"
 ```
 Finally, run the server binary.
-
-## Licensing
-
-This template itself is released under the Unlicense. You should replace the LICENSE for your own application with an appropriate license if you plan to release it publicly.
