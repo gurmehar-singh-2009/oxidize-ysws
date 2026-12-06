@@ -28,8 +28,10 @@ git clone https://github.com/gurmehar-singh-2009/oxidize-ysws.git
 cd oxidize
 
 # cd into end2end testing dir and build using Bun
+cd end2end
 bun i
 
+# cd out, and start leptos watch cmd
 cd ..
 cargo leptos watch
 ```

@@ -5,6 +5,8 @@ use leptos_router::{
     StaticSegment,
 };
 
+use crate::pages::home::Home;
+
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
         <!DOCTYPE html>
@@ -15,6 +17,10 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <AutoReload options=options.clone() />
                 <HydrationScripts options/>
                 <MetaTags/>
+
+                <script src="/lenis.min.js" defer=true></script>
+                <script src="/fx.js" defer=true></script>
+                // <script src="/cursor.js" defer=true></script>
             </head>
             <body>
                 <App/>
@@ -34,28 +40,15 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/oxidize.css"/>
 
         // sets the document title
-        <Title text="Welcome to Leptos"/>
+        <Title text="Oxidize - YSWS"/>
 
         // content for this welcome page
         <Router>
             <main>
                 <Routes fallback=|| "Page not found.".into_view()>
-                    <Route path=StaticSegment("") view=HomePage/>
+                    <Route path=StaticSegment("") view=Home/>
                 </Routes>
             </main>
         </Router>
-    }
-}
-
-/// Renders the home page of your application.
-#[component]
-fn HomePage() -> impl IntoView {
-    // Creates a reactive value to update the button
-    let count = RwSignal::new(0);
-    let on_click = move |_| *count.write() += 1;
-
-    view! {
-        <h1>"Welcome to Leptos!"</h1>
-        <button on:click=on_click>"Click Me: " {count}</button>
     }
 }

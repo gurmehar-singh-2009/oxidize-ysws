@@ -1,0 +1,20 @@
+@use 'sass:math';
+@use 'sass:color';
+//
+// // adjusts a color to be p% darker.
+// @function darken($c, $p) {
+//     @if $p < 0% or $p > 100% {
+//         @error "darken: percentage value cannot be <0 or >100."
+//     }
+//
+//     @return color.adjust($c, $lightness: -$p)
+// }
+//
+// // adjusts a color to be p% lighter.
+// @function lighten($c, $p) {
+//     @if $p < 0% or $p > 100% {
+//         @error "lighten: percentage value cannot be <0 or >100."
+//     }
+//
+//     @return color.adjust($c, $lightness: $p)
+// }
