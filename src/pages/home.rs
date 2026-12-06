@@ -378,8 +378,9 @@ fn Nav() -> impl IntoView {
             </div>
 
             <div class="nav-right">
+                <a href="/dashboard">"Dashboard"</a>
                 <a href="#faq">"FAQ"</a>
-                <a href="https://hackclub.com/slack/">"Join the Slack"</a>
+                <a href="/dashboard">"Start building"</a>
             </div>
         </nav>
     }
@@ -411,7 +412,7 @@ fn Hero() -> impl IntoView {
                 </p>
 
                 <div class="row rise" style="--i:12">
-                    <a class="btn primary" href="https://hackclub.com/slack/">"Join the Slack"</a>
+                    <a class="btn primary" href="/dashboard">"Start your project"</a>
                     <a class="btn ghost" href="#faq">"Read the FAQ"</a>
                 </div>
             </div>
@@ -648,7 +649,7 @@ fn Cta() -> impl IntoView {
                     <h2>"Ready to start?"</h2>
                     <p class="mu">"Bring an idea, or take one from the list above."</p>
                     <div class="row">
-                        <a class="btn primary" href="https://hackclub.com/slack/">"Join the Slack"</a>
+                        <a class="btn primary" href="/dashboard">"Start your project"</a>
                         <a class="btn ghost" href="#faq">"Read the FAQ"</a>
                     </div>
                 </div>
@@ -701,11 +702,6 @@ fn Footer() -> impl IntoView {
 #[component]
 pub fn Home() -> impl IntoView {
     view! {
-        // page effects: background, scroll progress, cursor (all driven by /fx.js)
-        <div class="fx-bg" aria-hidden="true"><i class="b1"></i><i class="b2"></i></div>
-        <div class="progress" aria-hidden="true"><i></i></div>
-        <div class="cursor" aria-hidden="true"></div>
-
         <Nav />
 
         <main>

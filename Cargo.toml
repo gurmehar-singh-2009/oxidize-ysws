@@ -16,9 +16,30 @@ leptos_meta = { version = "0.8.0" }
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 wasm-bindgen = { version = "0.2.106", optional = true }
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
-gloo-timers = { version = "0.3", features = ["futures"] }
-serde = { version = "1", features = ["derive"] }
+# Client-only: localStorage for the unsaved-draft autosave.
 gloo-storage = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+server_fn = { version = "0.8" }
+gloo-utils = "0.2"
+url = "2"
+
+# Server-only: OAuth session signing and outbound checks.
+hmac = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"], optional = true }
+getrandom = { version = "0.3", optional = true }
+# OIDC ID-token (RS256 JWT) verification against HCA's JWKS.
+jsonwebtoken = { version = "9", optional = true }
+# Loads .env (secrets) at server startup.
+dotenvy = { version = "0.15", optional = true }
+
+[dev-dependencies]
+# Test-only. The RSA keypairs used by the auth tests are committed constants
+# (see src/server/auth.rs), so no crypto crate with outstanding advisories is
+# pulled in just to run the suite.
+jsonwebtoken = "9"
 
 [features]
 hydrate = [
@@ -30,6 +51,13 @@ ssr = [
     "dep:axum",
     "dep:tokio",
     "dep:leptos_axum",
+    "dep:hmac",
+    "dep:sha2",
+    "dep:base64",
+    "dep:reqwest",
+    "dep:getrandom",
+    "dep:jsonwebtoken",
+    "dep:dotenvy",
     "leptos/ssr",
     "leptos_meta/ssr",
     "leptos_router/ssr",

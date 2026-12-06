@@ -1,0 +1,19 @@
+# cargo-audit configuration.
+#
+# Documented exceptions. Each must justify *why* it's safe to ship. Prefer
+# upgrading or removing a crate over ignoring an advisory.
+#
+# Run the audit with: ./scripts/audit.sh   (or ./scripts/audit.sh --strict)
+
+[advisories]
+# Don't fail the build on unmaintained-crate warnings; they carry no known
+# exploit and we review them. Real vulnerabilities (patched advisories) still
+# fail. `scripts/audit.sh --strict` flips this to fail on warnings too.
+ignore = [
+    # RUSTSEC-2024-0436: `paste` is unmaintained.
+    # Transitive build-time proc-macro from leptos 0.8 (via either_of/tachys).
+    # It is not compiled into the shipped binary, and there is no known
+    # vulnerability — only the "unmaintained" flag. Removing it would require
+    # forking leptos. Revisit when leptos drops it.
+    "RUSTSEC-2024-0436",
+]

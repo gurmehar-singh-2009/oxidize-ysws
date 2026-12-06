@@ -88,3 +88,8 @@ export LEPTOS_SITE_ADDR="127.0.0.1:3000"
 export LEPTOS_RELOAD_PORT="3001"
 ```
 Finally, run the server binary.
+
+## Assets disclaimer
+
+Assets used throughout this program were taken from the `#rusty-arts` channel in the Rust Community Discord Server.
+discord.gg/rust-lang-community

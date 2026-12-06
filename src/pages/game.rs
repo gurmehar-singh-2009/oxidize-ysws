@@ -1,3 +1,9 @@
+// This module isn't wired into any route yet; it holds an early copy of the
+// "run Rust" playground helper that now lives in `home.rs`. Kept for reference,
+// but nothing constructs these types, so silence the dead-code lint rather than
+// fail `clippy -D warnings`.
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]

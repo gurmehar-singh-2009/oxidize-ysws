@@ -5,7 +5,9 @@ use leptos_router::{
     StaticSegment,
 };
 
+use crate::pages::dashboard::Dashboard;
 use crate::pages::home::Home;
+use crate::pages::identity::provide_identity;
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
@@ -33,6 +35,8 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 pub fn App() -> impl IntoView {
     // Provides context that manages stylesheets, titles, meta tags, etc.
     provide_meta_context();
+    // Dashboard identity (a local stand-in until Hack Club Auth is wired in).
+    provide_identity();
 
     view! {
         // injects a stylesheet into the document <head>
@@ -44,9 +48,17 @@ pub fn App() -> impl IntoView {
 
         // content for this welcome page
         <Router>
+            // Page-wide effects (background, scroll progress, Ferris cursor).
+            // Kept outside <Routes> so they exist on every page, including
+            // /dashboard — fx.js needs these nodes to attach to.
+            <div class="fx-bg" aria-hidden="true"><i class="b1"></i><i class="b2"></i></div>
+            <div class="progress" aria-hidden="true"><i></i></div>
+            <div class="cursor" aria-hidden="true"></div>
+
             <main>
                 <Routes fallback=|| "Page not found.".into_view()>
                     <Route path=StaticSegment("") view=Home/>
+                    <Route path=StaticSegment("dashboard") view=Dashboard/>
                 </Routes>
             </main>
         </Router>
