@@ -191,15 +191,32 @@ deploy together as one directory.
 
 ### Automated: GitHub Actions
 
-Two workflows are in `.github/workflows/`:
+**One workflow**, `.github/workflows/ci.yml`, with a single linear pipeline so
+the project is **compiled exactly once** per push:
 
-- **`ci.yml`** — on every push and PR: format check, `clippy -D warnings`, unit
-  tests, the full Playwright suite (using the mock HCA, so no secrets needed),
-  and a release build + smoke test.
-- **`deploy.yml`** — on push to `main` (or manual dispatch): gates on `ci.yml`,
-  builds the release artifact, packages it as a relocatable tarball, and uploads
-  it. If no deploy target is configured it still succeeds and leaves the tarball
-  as a downloadable build artifact, so forks aren't broken.
+```
+checks ──► build ──► e2e ──► deploy
+```
+
+| Job | What it does |
+|---|---|
+| `checks` | `cargo fmt --check`, `clippy -D warnings`, unit tests, `cargo audit` |
+| `build` | **The only compile.** `cargo leptos build --release` + the mock auth binary, packaged as a `app.tar.gz` artifact (server binary + `site/` bundle + mock). Also builds the mock so e2e doesn't recompile. |
+| `e2e` | Downloads the artifact and runs Playwright against the prebuilt binary. No Rust compile. |
+| `deploy` | Downloads the same artifact and uploads it over SSH. No compile. |
+
+Caching: `Swatinem/rust-cache` with a shared key across jobs, plus `actions/cache`
+for the `cargo-leptos`/`cargo-audit` binaries and the Playwright browsers, so
+warm runs don't re-download tools.
+
+The old setup had two workflows that both triggered on push to `main` (and one
+re-invoked the other), so a single push ran CI twice and built the project three
+times. That's gone — `deploy.yml` was folded into `ci.yml`.
+
+**Runner is pinned to `ubuntu-24.04`.** Playwright's browser deps genuinely
+needed this: on a newer Ubuntu `libasound2` is a virtual package (`libasound2t64`)
+and `playwright install --with-deps` fails. The e2e job also installs the exact
+libs explicitly so it survives runner-image drift.
 
 To enable the SSH deploy, add these **repository secrets** and a
 `DEPLOY_URL` **variable** (Settings → Secrets and variables → Actions):
@@ -246,14 +263,23 @@ terminates TLS — the session cookie is `Secure` + `HttpOnly`.
 ### Adapting the deploy step to another host
 
 The build and packaging steps don't care where the artifact goes, so swap only
-the last job in `deploy.yml`:
+the `deploy` job in `ci.yml`:
 
 - **Fly.io / Render / Railway / a container registry:** add a `Dockerfile` that
-  copies `dist/` in, and replace the SSH step with that platform's action or
-  `docker push`. The app needs `LEPTOS_SITE_ROOT=site` set relative to the
-  working directory (the tarball layout already matches that).
-- **Just want the files:** the tarball is uploaded as a workflow artifact on
-  every run; download it from the run's **Artifacts** section.
+  copies the `app.tar.gz` contents in, and replace the SSH step with that
+  platform's action or `docker push`. The app needs `LEPTOS_SITE_ROOT=site` set
+  relative to the working directory (the tarball layout already matches that).
+- **Just want the files:** every run uploads `oxidize-app` as a workflow
+  artifact; download it from the run's **Artifacts** section.
+
+### Why GitHub Pages can't host this
+
+Pages serves **static files only**. Oxidize is a server-rendered app: `/dashboard`
+calls Rust server functions (`/api/create_project`, …), and login is a
+server-side OAuth callback (`/auth/login` → `/auth/callback`, plus
+`/hackatime/callback`). Those need a running process, so the deployable unit is
+the server binary — which is what the pipeline ships. (Only the marketing page at
+`/` could be prerendered static, but the app as a whole cannot.)
 
 ### Manual deploy
 

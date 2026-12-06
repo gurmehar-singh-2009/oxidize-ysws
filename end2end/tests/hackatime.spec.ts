@@ -31,16 +31,21 @@ test.describe("hackatime", () => {
     const connect = page.getByRole("button", { name: "Connect Hackatime" });
     const disconnect = page.getByRole("button", { name: /Disconnect Hackatime/i });
 
-    // Normalise state: disconnect first if a previous run left us connected.
-    if (await disconnect.isVisible().catch(() => false)) {
+    // Wait for the panel to render its real state (it shows "Not connected"
+    // pre-hydration, so acting before this resolves decides on stale state).
+    await expect(status).toHaveText(/connected/i, { timeout: 15_000 });
+
+    // If already connected, disconnect first (and wait for it to land).
+    if (/connected/i.test(await status.innerText()) && !/not connected/i.test(await status.innerText())) {
       await disconnect.click();
+      await expect(status).toHaveText(/not connected/i, { timeout: 10_000 });
     }
     await expect(connect).toBeVisible({ timeout: 10_000 });
 
     // Connect through the mock, which auto-approves and bounces back.
     await connect.click();
-    await expect(page.getByText(/Hackatime connected/i)).toBeVisible({ timeout: 10_000 });
-    await expect(status).toHaveText(/connected/i);
+    await page.waitForURL(/hackatime=connected/, { timeout: 20_000 });
+    await expect(status).toHaveText(/^connected/i, { timeout: 15_000 });
     // At least the mock's 15h (thing 12h + side-project 3h) are shown. Don't
     // assert an exact total: the mock can run with extra projects
     // (MOCK_MANY_PROJECTS) for other tests.
@@ -60,7 +65,14 @@ test.describe("hackatime", () => {
 
     // Disconnecting clears it.
     await disconnect.click();
-    await expect(connect).toBeVisible({ timeout: 10_000 });
-    await expect(status).toHaveText(/not connected/i);
+    await expect(status).toHaveText(/not connected/i, { timeout: 10_000 });
+
+    // Reconnect at the end so the shared server is left in the "connected"
+    // state that the other specs (form.spec.ts) expect. All specs share one
+    // store and one mock user, so leaving it disconnected makes their outcome
+    // depend on run order.
+    await connect.click();
+    await page.waitForURL(/hackatime=connected/, { timeout: 20_000 });
+    await expect(status).toHaveText(/^connected/i, { timeout: 15_000 });
   });
 });

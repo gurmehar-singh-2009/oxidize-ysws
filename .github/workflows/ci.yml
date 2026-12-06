@@ -1,33 +1,42 @@
 name: CI
 
-# Runs on every push and PR: verifies formatting, unit tests and the end-to-end
-# suite, and makes sure a release build still works. Deploy lives in deploy.yml
-# and only runs after this passes on main.
+# One pipeline, one compile.
+#
+# On a push to main this used to run CI *twice* (once from ci.yml's own push
+# trigger, once because deploy.yml re-invoked it via workflow_call) and then
+# build the project a third time for the release artifact. Now every job shares a
+# single release build:
+#
+#   checks ──► build ──► e2e ──► deploy (main only)
+#
+# `build` compiles once and uploads the binary + site bundle as an artifact;
+# `e2e` and `deploy` download it. `deploy` never recompiles anything.
 
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_call: # so deploy.yml can gate on the same checks
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  # Pinned, not `-latest`: 24.04 has libasound2t64 that Playwright's deps expect.
+  # A newer runner broke `playwright install --with-deps`.
+  CARGO_LEPTOS_VERSION: "0.3.12"
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Tests
+  checks:
+    name: Format, lint, unit tests, audit
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      # The repo pins `channel = "nightly"` in rust-toolchain.toml; this action
-      # honours that and also installs the wasm target we build the client for.
       - name: Install Rust (nightly + wasm32)
         uses: dtolnay/rust-toolchain@master
         with:
@@ -35,28 +44,35 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
         with:
-          # Cargo.lock is not committed, so key the cache on the manifests.
-          key: ${{ hashFiles('**/Cargo.toml', 'rust-toolchain.toml') }}
+          # One shared cache across jobs; do NOT set conflicting custom keys.
+          shared-key: oxidize
+          cache-all-crates: "true"
 
-      - name: Install cargo-leptos
+      - name: Cache cargo-leptos + cargo-audit binaries
+        id: tool-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-leptos
+            ~/.cargo/bin/cargo-audit
+          key: cargo-tools-${{ runner.os }}-${{ env.CARGO_LEPTOS_VERSION }}-audit
+
+      - name: Install cargo-leptos (only if not cached)
+        if: steps.tool-cache.outputs.cache-hit != 'true'
         run: |
-          if ! cargo leptos --version 2>/dev/null | grep -q '0\.3\.'; then
-            cargo install cargo-leptos --version '^0.3' --locked
+          if ! cargo leptos --version 2>/dev/null | grep -q "0\\.3\\."; then
+            cargo install cargo-leptos --version "^${CARGO_LEPTOS_VERSION}" --locked
           fi
 
-      # Fail the build on any known-vulnerable dependency. See audit.toml for
-      # the single documented exception (an unmaintained proc-macro).
-      - name: Security audit
+      - name: Install cargo-audit (only if not cached)
+        if: steps.tool-cache.outputs.cache-hit != 'true'
         run: |
           if ! command -v cargo-audit >/dev/null 2>&1; then
             cargo install cargo-audit --locked
           fi
-          ./scripts/audit.sh
-
-      # cargo-leptos downloads dart-sass itself the first time it compiles
-      # style/main.scss, so no separate sass install is needed.
 
       - name: Format check
         run: cargo fmt --all -- --check
@@ -64,33 +80,119 @@ jobs:
       - name: Clippy
         run: cargo clippy --features ssr --all-targets -- -D warnings
 
-      # Unit tests need the SSR feature (they exercise the server-side store,
-      # auth and validation code).
       - name: Unit tests
         run: cargo test --features ssr --lib
 
-      # End-to-end tests: start the server, run Playwright against it. A mock
-      # Hack Club Auth is used so the login flow is covered without secrets.
-      - name: End-to-end tests
+      - name: Security audit
+        run: ./scripts/audit.sh
+
+  build:
+    name: Build (release)
+    runs-on: ubuntu-24.04
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          targets: wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: oxidize
+          cache-all-crates: "true"
+
+      - name: Cache cargo-leptos binary
+        id: tool-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-leptos
+          key: cargo-tools-${{ runner.os }}-${{ env.CARGO_LEPTOS_VERSION }}-leptos
+
+      - name: Install cargo-leptos (only if not cached)
+        if: steps.tool-cache.outputs.cache-hit != 'true'
+        run: |
+          if ! cargo leptos --version 2>/dev/null | grep -q "0\\.3\\."; then
+            cargo install cargo-leptos --version "^${CARGO_LEPTOS_VERSION}" --locked
+          fi
+
+      # The one and only compile of the app.
+      - name: cargo leptos build --release
+        run: cargo leptos build --release
+
+      # The mock auth server is tiny; build it here so e2e doesn't recompile.
+      - name: Build mock auth server
+        run: cargo build --example mock_hca --features ssr
+
+      # Package a relocatable directory (server + site bundle) and the mock.
+      - name: Assemble artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist/site
+          cp target/release/oxidize dist/oxidize
+          cp -r target/site/. dist/site/
+          cp target/debug/examples/mock_hca dist/mock_hca
+
+          test -x dist/oxidize
+          test -f dist/site/pkg/oxidize.wasm
+          test -f dist/site/pkg/oxidize.css
+          test -f dist/site/pkg/oxidize.js
+
+          tar -C dist -czf app.tar.gz .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxidize-app
+          path: app.tar.gz
+          retention-days: 14
+
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: oxidize-app
+
+      - name: Unpack the built app
+        run: mkdir -p app && tar -C app -xzf app.tar.gz
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('end2end/package-lock.json') }}
+
+      - name: Install Playwright + deps
+        run: |
+          cd end2end
+          npm ci
+          # Chromium's system libs only. `--with-deps` on a very new Ubuntu
+          # fails (libasound2 is a virtual package now); 24.04 works, but list
+          # the libs explicitly so this survives runner image drift.
+          npx playwright install chromium
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2t64 libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 \
+            libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+            libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 2>/dev/null \
+            || npx playwright install-deps chromium
+
+      - name: Start mock auth + app, run Playwright
         run: |
           set -euo pipefail
 
-          # Build the client + server bundle in debug (faster than release).
-          cargo leptos build
+          rm -rf e2e-data && mkdir -p e2e-data
 
-          # Each e2e run must start from an empty store: the specs share one
-          # mock user, so leftover projects/tokens from a previous run would make
-          # them order-dependent.
-          rm -rf target/e2e-data && mkdir -p target/e2e-data
-
-          # Build and start the mock HCA on :4310. MOCK_MANY_PROJECTS pads the
-          # Hackatime project list so the "lots of projects" UI test has data.
-          cargo build --example mock_hca --features ssr
-          MOCK_MANY_PROJECTS=1 ./target/debug/examples/mock_hca &
+          # The prebuilt mock (from the artifact), not a fresh cargo build.
+          MOCK_MANY_PROJECTS=1 ./app/mock_hca &
           echo $! > /tmp/mock_hca.pid
 
-          # Start the app pointed at the mock. Hackatime is pointed at the same
-          # mock so its connect flow and verified-hours checks are covered too.
           HCA_CLIENT_ID=test-client \
           HCA_CLIENT_SECRET=test-secret \
           HCA_REDIRECT_URI=http://127.0.0.1:3000/auth/callback \
@@ -101,12 +203,14 @@ jobs:
           HACKATIME_BASE=http://127.0.0.1:4310 \
           OXIDIZE_INSECURE_COOKIES=1 \
           OXIDIZE_SKIP_REMOTE_CHECKS=1 \
-          OXIDIZE_DATA_FILE="$PWD/target/e2e-data/projects.json" \
+          OXIDIZE_DATA_FILE="$PWD/e2e-data/projects.json" \
+          LEPTOS_OUTPUT_NAME=oxidize \
+          LEPTOS_SITE_ROOT=app/site \
+          LEPTOS_SITE_PKG_DIR=pkg \
           LEPTOS_SITE_ADDR=127.0.0.1:3000 \
-          ./target/debug/oxidize &
+          ./app/oxidize &
           echo $! > /tmp/app.pid
 
-          # Wait for both to answer; fail loudly if they don't.
           ready=0
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3000/dashboard >/dev/null \
@@ -115,15 +219,9 @@ jobs:
             fi
             sleep 1
           done
-          if [ "$ready" != "1" ]; then
-            echo "servers did not become ready" >&2
-            exit 1
-          fi
+          [ "$ready" = "1" ] || { echo "servers did not become ready" >&2; exit 1; }
 
-          # Install Playwright's browser and run the suite.
           cd end2end
-          npm ci
-          npx playwright install --with-deps chromium
           E2E_MOCK_HCA=1 OXIDIZE_BASE_URL=http://127.0.0.1:3000 \
             npx playwright test --project=chromium
 
@@ -133,49 +231,77 @@ jobs:
           [ -f /tmp/app.pid ] && kill "$(cat /tmp/app.pid)" 2>/dev/null || true
           [ -f /tmp/mock_hca.pid ] && kill "$(cat /tmp/mock_hca.pid)" 2>/dev/null || true
 
-  release-build:
-    name: Release build
+  deploy:
+    name: Deploy
     runs-on: ubuntu-24.04
-    needs: test
+    needs: [build, e2e]
+    # Auto-deploy from main, plus manual runs.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment:
+      name: production
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/download-artifact@v4
         with:
-          toolchain: nightly
-          targets: wasm32-unknown-unknown
+          name: oxidize-app
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ hashFiles('**/Cargo.toml', 'rust-toolchain.toml') }}
-
-      - name: Install cargo-leptos
+      - name: Resolve deploy target
+        id: target
         run: |
-          if ! cargo leptos --version 2>/dev/null | grep -q '0\.3\.'; then
-            cargo install cargo-leptos --version '^0.3' --locked
+          if [ -z "${{ secrets.DEPLOY_HOST }}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::DEPLOY_HOST not set; skipping upload. The artifact is downloadable from this run."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build (release)
-        run: cargo leptos build --release
-
-      - name: Smoke-test the release binary
+      - name: Upload over SSH
+        if: steps.target.outputs.configured == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          TARGET_DIR: ${{ secrets.DEPLOY_PATH }}
         run: |
           set -euo pipefail
-          OXIDIZE_SKIP_REMOTE_CHECKS=1 \
-          OXIDIZE_DATA_FILE="$PWD/target/smoke/projects.json" \
-          LEPTOS_SITE_ADDR=127.0.0.1:3199 \
-          ./target/release/oxidize &
-          echo $! > /tmp/smoke.pid
-          ok=0
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3199/dashboard >/dev/null \
-               && curl -sf http://127.0.0.1:3199/pkg/oxidize.wasm >/dev/null; then
-              ok=1; break
+          PORT="${PORT:-22}"
+          TARGET_DIR="${TARGET_DIR:-/opt/oxidize}"
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          SHA="${{ github.sha }}"
+
+          scp -P "$PORT" -i ~/.ssh/deploy_key app.tar.gz "$USER@$HOST:/tmp/oxidize-$SHA.tar.gz"
+
+          ssh -p "$PORT" -i ~/.ssh/deploy_key "$USER@$HOST" bash -euo pipefail <<REMOTE
+            TARGET_DIR="$TARGET_DIR"
+            SHA="$SHA"
+            RELEASE="\$TARGET_DIR/releases/\$SHA"
+
+            mkdir -p "\$TARGET_DIR/releases" "\$TARGET_DIR/data"
+            rm -rf "\$RELEASE" && mkdir -p "\$RELEASE"
+            tar -xzf "/tmp/oxidize-\$SHA.tar.gz" -C "\$RELEASE"
+            ln -sfn "\$RELEASE" "\$TARGET_DIR/current"
+
+            if systemctl list-unit-files | grep -q '^oxidize\\.service'; then
+              sudo -n systemctl restart oxidize || echo "warning: could not restart oxidize.service"
+            else
+              echo "Deployed to \$RELEASE (no oxidize.service to restart)."
             fi
-            sleep 1
-          done
-          kill "$(cat /tmp/smoke.pid)" 2>/dev/null || true
-          if [ "$ok" != "1" ]; then
-            echo "release binary did not serve the app" >&2
-            exit 1
-          fi
+            rm -f "/tmp/oxidize-\$SHA.tar.gz"
+          REMOTE
+
+      - name: Summary
+        run: |
+          {
+            echo "### Deploy"
+            if [ "${{ steps.target.outputs.configured }}" = "true" ]; then
+              echo "Deployed \`${{ github.sha }}\`."
+              [ -n "${{ vars.DEPLOY_URL }}" ] && echo "Live at: ${{ vars.DEPLOY_URL }}"
+            else
+              echo "Built but not uploaded (no DEPLOY_HOST secret); download the artifact from this run."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

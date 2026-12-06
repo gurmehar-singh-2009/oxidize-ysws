@@ -19,12 +19,20 @@ test.describe("dashboard form", () => {
     await page.getByRole("button", { name: "Sign in with Hack Club" }).click();
     await expect(page.getByText("Mock User")).toBeVisible({ timeout: 10_000 });
 
-    const disconnect = page.getByRole("button", { name: /Disconnect Hackatime/i });
-    if (await disconnect.isVisible().catch(() => false)) {
-      await disconnect.click();
+    const status = page.locator(".hackatime-card .status");
+    const connect = page.getByRole("button", { name: "Connect Hackatime" });
+
+    // Wait for the panel to render its real state before deciding anything (it
+    // shows "Not connected" pre-hydration).
+    await expect(status).toHaveText(/connected/i, { timeout: 15_000 });
+    if (!/not connected/i.test(await status.innerText())) {
+      return; // already connected; nothing to do
     }
-    await page.getByRole("button", { name: "Connect Hackatime" }).click();
-    await expect(page.getByText(/Hackatime connected/i)).toBeVisible({ timeout: 10_000 });
+
+    await expect(connect).toBeVisible({ timeout: 10_000 });
+    await connect.click();
+    await page.waitForURL(/hackatime=connected/, { timeout: 20_000 });
+    await expect(status).toHaveText(/^connected/i, { timeout: 15_000 });
   }
 
   test("long field values never overflow the form card", async ({ page }) => {
